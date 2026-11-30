@@ -195,7 +195,19 @@ lb_me:["ترتيبك","Your rank"],lb_none:["لا توجد بيانات ترتي
 ach_h:["تطور نقاطك","Your points over time"],ach_course:["النقاط حسب المادة","Points by course"],ach_none:["لا توجد نقاط بعد.","No points yet."],badges_h:["الشارات","Badges"],
 b_first:["أول نقاط","First points"],b_100:["100 نقطة","100 points"],b_500:["500 نقطة","500 points"],b_1000:["1000 نقطة","1000 points"],
 b_ans1:["أول إجابة صحيحة","First correct answer"],b_ans5:["5 إجابات صحيحة","5 correct answers"],b_ans10:["10 إجابات صحيحة","10 correct answers"],
-b_shop:["أول استبدال","First redemption"],b_multi:["نشاط في مادتين","Active in 2 courses"],b_top3:["من الثلاثة الأوائل","Top 3 in the faculty"]
+b_shop:["أول استبدال","First redemption"],b_multi:["نشاط في مادتين","Active in 2 courses"],b_top3:["من الثلاثة الأوائل","Top 3 in the faculty"],
+q_key:["الإجابة الصحيحة (اختياري، للتصحيح التلقائي)","Correct answer (optional, for auto-grading)"],q_win:["أقصى عدد فائزين (0 = بلا حد)","Max winners (0 = unlimited)"],
+q_auto:["تصحيح تلقائي","Auto-graded"],q_type_ans:["اكتب إجابتك","Type your answer"],q_winners:["{0} من {1} فائزين","{0} of {1} winners"],
+m_q_auto_ok:["تم تصحيح {0} إجابة تلقائيا ومنح النقاط","{0} answers auto-graded and points awarded"],m_ans_need:["اكتب إجابتك","Type your answer"],
+tb_ded:["الخصم","Deductions"],ded_h:["خصم نقاط من طالب","Deduct points from a student"],ded_btn:["خصم","Deduct"],ded_req_btn:["إرسال طلب خصم للدكتور","Send deduction request"],
+ded_reason:["سبب الخصم","Reason"],ded_req_h:["طلبات الخصم","Deduction requests"],ded_pending:["قيد الانتظار","Pending"],ded_approve:["موافقة","Approve"],
+st_approved:["تمت الموافقة","Approved"],st_rejected:["مرفوض","Rejected"],op_ded:["خصم","Deduct"],
+m_ded_ok:["تم خصم {0} نقطة","Deducted {0} points"],m_ded_sent:["تم إرسال طلب الخصم للدكتور","Deduction request sent to the doctor"],
+m_ded_need:["اكتب السبب وعدد النقاط (1 إلى 1000)","Enter the reason and points (1–1000)"],m_ded_more:["الخصم أكبر من رصيد الطالب","Deduction exceeds the student’s balance"],
+rw_stock:["المخزون (عدد القطع)","Stock (items)"],rw_prov:["الجهة المقدمة (اختياري)","Provider (optional)"],c_stock:["المخزون","Stock"],
+left:["متبقي {0}","{0} left"],sold_out:["نفد المخزون","Out of stock"],m_soldout:["نفد مخزون هذه المكافأة","This reward is out of stock"],
+an_title:["عنوان الإعلان","Title"],an_pin:["تثبيت","Pin"],an_unpin:["إلغاء التثبيت","Unpin"],
+ac_prof_h:["بياناتي الوظيفية","Staff profile"],ac_info:["المادة / الوظيفة","Course / role"],ac_sched:["الجدول / ساعات المكتب","Schedule / office hours"]
 };
 let lang='ar';try{lang=localStorage.getItem('oust_lang')||'ar';}catch(e){}
 const t=(k,...a)=>{let s=(D[k]||[k,k])[lang=='ar'?0:1];a.forEach((x,i)=>{s=s.split('{'+i+'}').join(x);});return s;};
@@ -208,7 +220,7 @@ const roleName=r=>t(r==1?'r_doc':r==2?'r_ta':'r_stu');
 // ---------- Firebase layer ----------
 const CLOUD=!/^YOUR/.test(firebaseConfig.apiKey);
 const fs=()=>firebase.firestore(),auth=()=>firebase.auth(),inc=n=>firebase.firestore.FieldValue.increment(n);
-const emptyDb=()=>({users:[],courses:[],enr:[],rw:[],hist:[],qs:[],ans:[],sus:[],an:[],board:[]});
+const emptyDb=()=>({users:[],courses:[],enr:[],rw:[],hist:[],qs:[],ans:[],sus:[],an:[],board:[],req:[]});
 let db=emptyDb(),subs=[],doctors=[],registering=false,adminCode='';
 let me=null,tab='',at='l',home=true,cur='',lvf=0,rcat='shop',lbY=0;
 const docId=()=>me.role==1?me.id:me.sup;
@@ -218,8 +230,9 @@ function startListeners(){
  stopListeners();
  const d=docId(),C=c=>fs().collection(c),err=()=>toast(t('m_load'),1);
  const mine=c=>me.role==3?C(c).where('s','==',me.id):me.admin?C(c):C(c).where('d','==',d);
- const sub=(q,k)=>q.onSnapshot(s=>{db[k]=s.docs.map(x=>({id:x.id,...x.data()}));refresh();},err);
+ const sub=(q,k)=>q.onSnapshot(s=>{db[k]=s.docs.map(x=>({id:x.id,...x.data()}));refresh();if(k=='ans'||k=='qs')autoGrade();},err);
  subs=[sub(C('users'),'users'),sub(C('courses'),'courses'),sub(C('rewards'),'rw'),sub(C('questions'),'qs'),sub(mine('enr'),'enr'),sub(mine('hist'),'hist'),sub(mine('answers'),'ans'),sub(C('announcements'),'an'),sub(C('board').where('fac','==',me.fac),'board')];
+ if(me.role!=3)subs.push(sub(me.admin?C('requests'):C('requests').where('d','==',d),'req'));
  if(me.admin){
   subs.push(C('suspended').onSnapshot(s=>{db.sus=s.docs.map(x=>x.id);refresh();},err));
   C('config').doc('codes').get().then(x=>{adminCode=x.exists?(x.data().staff||''):'';refresh();}).catch(()=>{});
@@ -263,7 +276,7 @@ const scoped=f=>()=>{curCourse();return cur?courseBar()+f():needCourse();};
 
 // ---------- Actions ----------
 const emailOf=un=>un.toLowerCase()+'@oust-points.app';
-const okUn=un=>/^[a-z0-9_.]{3,20}$/i.test(un),okCode=c=>/^[a-z0-9]{4,20}$/i.test(c);
+const norm=x=>String(x).replace(/\s+/g,'').toLowerCase(),okUn=un=>/^[a-z0-9_.]{3,20}$/i.test(un),okCode=c=>/^[a-z0-9]{4,20}$/i.test(c);
 async function login(){
  if(!CLOUD)return toast(t('m_cfg'),1);
  const un=v('lu'),pw=$('lp').value;
@@ -354,23 +367,33 @@ async function give(){
  try{await b.commit();toast(t('m_gave',p));}catch(e){toast(t('m_fail'),1);}
 }
 async function postQ(){
- const x=v('qt'),p=parseInt($('qp').value,10);
- if(!x||!(p>=1&&p<=1000))return toast(t('m_q_need'),1);
- try{await fs().collection('questions').add({cid:cur,d:me.id,t:x,p,ts:Date.now(),open:true});$('qt').value='';toast(t('m_q_posted'));}catch(e){toast(t('m_fail'),1);}
+ const x=v('qt'),p=parseInt($('qp').value,10),key=norm(v('qk')),w=parseInt($('qw').value,10)||0;
+ if(!x||!(p>=1&&p<=1000)||w<0||w>1000)return toast(t('m_q_need'),1);
+ const qr=fs().collection('questions').doc(),b=fs().batch();
+ b.set(qr,{cid:cur,d:me.id,t:x,p,ts:Date.now(),open:true,w,hk:!!key});
+ if(key)b.set(fs().collection('qkeys').doc(qr.id),{a:key});
+ try{await b.commit();['qt','qk','qw'].forEach(i=>{if($(i))$(i).value='';});toast(t('m_q_posted'));}catch(e){toast(t('m_fail'),1);}
 }
 async function closeQ(id,open){try{await fs().collection('questions').doc(id).update({open});}catch(e){toast(t('m_fail'),1);}}
-async function delQ(id){if(!confirm(t('m_confirm_q')))return;try{await fs().collection('questions').doc(id).delete();}catch(e){toast(t('m_fail'),1);}}
-async function postAn(){
- const x=v('at');if(!x)return toast(t('m_an_need'),1);
- try{await fs().collection('announcements').add({cid:cur,d:me.id,t:x,ts:Date.now()});$('at').value='';toast(t('m_an_posted'));}catch(e){toast(t('m_fail'),1);}
+async function delQ(id){
+ if(!confirm(t('m_confirm_q')))return;
+ const q=db.qs.find(x=>x.id==id),b=fs().batch();
+ b.delete(fs().collection('questions').doc(id));if(q&&q.hk)b.delete(fs().collection('qkeys').doc(id));
+ try{await b.commit();}catch(e){toast(t('m_fail'),1);}
 }
+async function postAn(){
+ const x=v('at'),h=v('ah');if(!x)return toast(t('m_an_need'),1);
+ try{await fs().collection('announcements').add({cid:cur,d:docId(),g:me.id,h,t:x,ts:Date.now(),pn:!!(me.role==1&&$('ap')&&$('ap').checked)});$('at').value='';$('ah').value='';toast(t('m_an_posted'));}catch(e){toast(t('m_fail'),1);}
+}
+async function pinAn(id,on){try{await fs().collection('announcements').doc(id).update({pn:on});}catch(e){toast(t('m_fail'),1);}}
 async function delAn(id){if(!confirm(t('m_confirm_an')))return;try{await fs().collection('announcements').doc(id).delete();}catch(e){toast(t('m_fail'),1);}}
 async function answerQ(qid){
  const q=db.qs.find(x=>x.id==qid);if(!q)return;
- try{await fs().collection('answers').doc(qid+'_'+me.id).set({q:qid,cid:q.cid,d:q.d,s:me.id,ts:Date.now(),st:'pending'});toast(t('m_sent'));}catch(e){toast(t('m_fail'),1);}
+ const a=q.hk?v('ai_'+qid):'';if(q.hk&&!a)return toast(t('m_ans_need'),1);
+ try{await fs().collection('answers').doc(qid+'_'+me.id).set({q:qid,cid:q.cid,d:q.d,s:me.id,ts:Date.now(),st:'pending',a});toast(t('m_sent'));}catch(e){toast(t('m_fail'),1);}
 }
-async function judge(aid,ok){
- const a=db.ans.find(x=>x.id==aid),q=a&&db.qs.find(x=>x.id==a.q);if(!q)return;
+async function judge(aid,ok,quiet){
+ const a=db.ans.find(x=>x.id==aid),q=a&&db.qs.find(x=>x.id==a.q);if(!q)return false;
  const b=fs().batch();
  b.update(fs().collection('answers').doc(aid),{st:ok?'ok':'no'});
  if(ok){
@@ -378,23 +401,66 @@ async function judge(aid,ok){
   const su=U(a.s);if(su)b.set(fs().collection('board').doc(a.s),{name:su.name,fac:su.fac,lv:su.lv,total:inc(q.p),lc:a.cid},{merge:true});
   b.set(fs().collection('hist').doc(),{cid:a.cid,d:a.d,g:me.id,s:a.s,t:'GIVE',p:q.p,n:q.t,ts:Date.now()});
  }
- try{await b.commit();toast(ok?t('m_gave',q.p):t('m_rejd'));}catch(e){toast(t('m_fail'),1);}
+ try{await b.commit();if(!quiet)toast(ok?t('m_gave',q.p):t('m_rejd'));return true;}catch(e){if(!quiet)toast(t('m_fail'),1);return false;}
+}
+// answers that match the stored correct answer are accepted automatically while a doctor/TA has the site open
+let grading=false;const tried=new Set(),keyCache={};
+async function autoGrade(){
+ if(grading||!me||me.role==3||!CLOUD)return;
+ const todo=db.ans.filter(a=>a.st=='pending'&&a.d==docId()&&!tried.has(a.id)&&(db.qs.find(x=>x.id==a.q)||{}).hk).sort((x,y)=>x.ts-y.ts);
+ if(!todo.length)return;
+ grading=true;let n=0;const wc={};
+ try{
+  for(const a of todo){
+   tried.add(a.id);const q=db.qs.find(x=>x.id==a.q);if(!q||!q.open)continue;
+   if(keyCache[q.id]===undefined){const k=await fs().collection('qkeys').doc(q.id).get();keyCache[q.id]=k.exists?k.data().a:null;}
+   const key=keyCache[q.id];if(key===null||norm(a.a||'')!==key)continue;
+   const won=wc[q.id]===undefined?db.ans.filter(x=>x.q==q.id&&x.st=='ok').length:wc[q.id];
+   if(q.w>0&&won>=q.w)continue;
+   if(await judge(a.id,true,true)){n++;wc[q.id]=won+1;}
+  }
+ }catch(e){}
+ grading=false;if(n)toast(t('m_q_auto_ok',n));
+}
+async function applyDeduct(cid,sid,p,reason,reqId){
+ const b=fs().batch();
+ b.update(fs().collection('enr').doc(cid+'_'+sid),{p:inc(-p)});
+ b.set(fs().collection('hist').doc(),{cid,d:me.id,g:me.id,s:sid,t:'DEDUCT',p,n:reason,ts:Date.now()});
+ if(reqId)b.update(fs().collection('requests').doc(reqId),{st:'APPROVED'});
+ try{await b.commit();toast(t('m_ded_ok',p));}catch(e){toast(t('m_fail'),1);}
+}
+async function deduct(){
+ const sid=$('ds').value,p=parseInt($('dp').value,10),r=v('dr');
+ if(!sid||!r||!(p>=1&&p<=1000))return toast(t('m_ded_need'),1);
+ const e=db.enr.find(x=>x.cid==cur&&x.s==sid);if(!e||p>e.p)return toast(t('m_ded_more'),1);
+ if(me.role==1)return applyDeduct(cur,sid,p,r,null);
+ try{await fs().collection('requests').add({cid:cur,d:docId(),s:sid,g:me.id,p,r,st:'PENDING',ts:Date.now()});$('dr').value='';toast(t('m_ded_sent'));}catch(x){toast(t('m_fail'),1);}
+}
+async function decideReq(id,ok){
+ const r=db.req.find(x=>x.id==id);if(!r)return;
+ if(!ok){try{await fs().collection('requests').doc(id).update({st:'REJECTED'});toast(t('m_rejd'));}catch(e){toast(t('m_fail'),1);}return;}
+ const e=db.enr.find(x=>x.cid==r.cid&&x.s==r.s);if(!e||r.p>e.p)return toast(t('m_ded_more'),1);
+ applyDeduct(r.cid,r.s,r.p,r.r,id);
 }
 async function addRw(){
- const x=v('rt'),c=parseInt($('rc').value,10),cat=$('rk').value;
- if(!x||!(c>=1)||!CAT()[cat])return toast(t('m_need_rw'),1);
- try{await fs().collection('rewards').add({cid:cur,d:me.id,lv:+$('rl').value,cat,t:x,c});toast(t('m_added'));}catch(e){toast(t('m_fail'),1);}
+ const x=v('rt'),c=parseInt($('rc').value,10),cat=$('rk').value,sk=parseInt($('rs').value,10),pv=v('rv');
+ if(!x||!(c>=1)||!(sk>=0)||!CAT()[cat])return toast(t('m_need_rw'),1);
+ try{await fs().collection('rewards').add({cid:cur,d:me.id,lv:+$('rl').value,cat,t:x,c,sk,pv});toast(t('m_added'));}catch(e){toast(t('m_fail'),1);}
 }
 async function delRw(id){try{await fs().collection('rewards').doc(id).delete();}catch(e){toast(t('m_fail'),1);}}
+async function restock(id){const n=parseInt(prompt(t('rw_stock')),10);if(!(n>=0))return;try{await fs().collection('rewards').doc(id).update({sk:n});}catch(e){toast(t('m_fail'),1);}}
 async function redeem(id){
  const r=db.rw.find(x=>x.id==id),e=r&&db.enr.find(x=>x.cid==r.cid&&x.s==me.id);
  if(!e||e.p<r.c)return toast(t('m_enough'),1);
+ if(r.sk!==undefined&&r.sk<1)return toast(t('m_soldout'),1);
  const b=fs().batch();
  b.update(fs().collection('enr').doc(r.cid+'_'+me.id),{p:inc(-r.c),lr:id});
+ if(r.sk!==undefined)b.update(fs().collection('rewards').doc(id),{sk:inc(-1)});
  b.set(fs().collection('hist').doc(),{cid:r.cid,d:r.d,g:me.id,s:me.id,t:'REDEEM',p:r.c,n:r.t,ts:Date.now()});
  try{await b.commit();toast(t('m_redeemed',r.t));}catch(e){toast(t('m_fail'),1);}
 }
 async function toggleSus(id,on){try{const r=fs().collection('suspended').doc(id);if(on)await r.set({ts:Date.now()});else await r.delete();}catch(e){toast(t('m_fail'),1);}}
+async function saveProfile(){const info=v('pi'),sch=v('ps');try{await fs().collection('users').doc(me.id).update({info,sch});me.info=info;me.sch=sch;toast(t('m_saved'));}catch(e){toast(t('m_fail'),1);}}
 async function saveCode(){
  const c=v('ac2');if(c.length<4)return toast(t('m_code4'),1);
  try{await fs().collection('config').doc('codes').set({staff:c},{merge:true});adminCode=c;$('ac2').value='';toast(t('m_saved'));refresh();}catch(e){toast(t('m_fail'),1);}
@@ -410,14 +476,14 @@ function exportCSV(name,head,rows){
 const bdHead=()=>['#',t('c_student'),t('c_year'),t('c_pts')];
 const hsHead=()=>[t('c_date'),t('c_course'),t('c_student'),t('c_op'),t('c_pts'),t('c_det'),t('c_by')];
 const bdRows=()=>myStudents().filter(x=>!lvf||x.u.lv==lvf).sort((a,b)=>b.e.p-a.e.p).map((x,i)=>[i+1,x.u.name,x.u.lv,x.e.p]);
-const hsRows=()=>db.hist.filter(r=>me.role==3?r.s==me.id:r.d==docId()).sort((a,b)=>b.ts-a.ts).map(r=>[new Date(r.ts).toLocaleDateString(dloc()),cname(r.cid),(U(r.s)||{}).name||'?',t(r.t=='GIVE'?'op_give':'op_red'),(r.t=='GIVE'?'+':'-')+r.p,r.n,r.t=='GIVE'?((U(r.g)||{}).name||''):'']);
+const hsRows=()=>db.hist.filter(r=>me.role==3?r.s==me.id:r.d==docId()).sort((a,b)=>b.ts-a.ts).map(r=>[new Date(r.ts).toLocaleDateString(dloc()),cname(r.cid),(U(r.s)||{}).name||'?',t(r.t=='GIVE'?'op_give':r.t=='DEDUCT'?'op_ded':'op_red'),(r.t=='GIVE'?'+':'-')+r.p,r.n,r.t!='REDEEM'?((U(r.g)||{}).name||''):'']);
 function doExport(k){if(k=='bd')exportCSV('leaderboard',bdHead(),bdRows());else exportCSV('history',hsHead(),hsRows());}
 const expBtns=k=>`<div style="margin-top:10px"><button class="out noprint" onclick="doExport('${k}')">${t('export')}</button> <button class="out noprint" onclick="window.print()">${t('print')}</button></div>`;
 function tbl(h,rows){return rows.length?`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:`<p class="mu">-</p>`;}
 
 const TABS=()=>{
- const a=me.role==1?[['co',t('tb_co')],['st',t('tb_st')],['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['rw',t('tb_rw')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
-  :me.role==2?[['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
+ const a=me.role==1?[['co',t('tb_co')],['st',t('tb_st')],['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['ded',t('tb_ded')],['rw',t('tb_rw')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
+  :me.role==2?[['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['ded',t('tb_ded')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
   :[['qs',t('tb_qss')],['an',t('tb_an')],['pt',t('tb_pt')],['rd',t('tb_rd')],['ach',t('tb_ach')],['lb',t('tb_lb')],['hs',t('tb_hss')]];
  a.push(['ac',t('tb_ac')]);if(me.admin)a.push(['ad',t('tb_ad')]);return a;
 };
@@ -427,7 +493,8 @@ function lineChart(vals){
  const W=300,H=120,P=14,mx=Math.max.apply(null,vals.concat([1])),n=vals.length;
  const pts=vals.map((y,i)=>[Math.round(P+(n>1?i*(W-2*P)/(n-1):(W-2*P)/2)),Math.round(H-P-(y/mx)*(H-2*P))]);
  return `<svg viewBox="0 0 ${W} ${H}" class="chart" aria-hidden="true"><polyline fill="none" stroke="var(--ac)" stroke-width="3" stroke-linejoin="round" points="${pts.map(p=>p.join(',')).join(' ')}"/>${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--gd)"/>`).join('')}<text x="${P}" y="11" font-size="10" fill="currentColor">${mx}</text></svg>`;}
-const annCard=a=>`<div class="card"><p class="mu small" style="margin:0">${esc(cname(a.cid))} | ${esc((U(a.d)||{}).name||'')} | ${new Date(a.ts).toLocaleDateString(dloc())}</p><p style="margin:6px 0 0;white-space:pre-wrap">${esc(a.t)}</p>${me.id==a.d?`<div class="qa"><button class="red" onclick="delAn('${a.id}')">${t('q_del')}</button></div>`:''}</div>`;
+const sortAn=l=>l.sort((a,b)=>(b.pn?1:0)-(a.pn?1:0)||b.ts-a.ts);
+const annCard=a=>`<div class="card"><p class="mu small" style="margin:0">${a.pn?'📌 ':''}${esc(cname(a.cid))} | ${esc((U(a.g||a.d)||{}).name||'')} | ${new Date(a.ts).toLocaleDateString(dloc())}</p>${a.h?`<h3 style="margin:6px 0 0">${esc(a.h)}</h3>`:''}<p style="margin:6px 0 0;white-space:pre-wrap">${esc(a.t)}</p>${(me.id==a.g||me.id==a.d)?`<div class="qa">${me.id==a.d?`<button class="out" onclick="pinAn('${a.id}',${!a.pn})">${t(a.pn?'an_unpin':'an_pin')}</button>`:''}<button class="red" onclick="delAn('${a.id}')">${t('q_del')}</button></div>`:''}</div>`;
 
 const V={
 co:()=>`<div class="card narrow"><h3>${t('co_h')}</h3><input id="cn" placeholder="${t('co_name')}"><input id="ck" placeholder="${t('co_code')}"><button class="ac" onclick="addCourse()">${t('co_add')}</button></div>
@@ -439,36 +506,37 @@ qs:()=>{
   const cids=db.enr.map(e=>e.cid),list=db.qs.filter(q=>cids.includes(q.cid)&&(q.open||db.ans.some(a=>a.q==q.id))).sort((a,b)=>b.ts-a.ts);
   if(!db.enr.length)return needCourse();
   return list.length?list.map(q=>{const a=db.ans.find(x=>x.q==q.id);
-   return `<div class="card q"><div class="qh"><div><p class="mu small" style="margin:0">${esc(cname(q.cid))} | ${esc((U(q.d)||{}).name||'')}</p><b>${esc(q.t)}</b></div><span class="pill gold">${q.p} ${t('pts_u')}</span></div><div style="margin-top:10px">${a?`<span class="${a.st=='ok'?'pos':a.st=='no'?'neg':'mu'}">${t({pending:'q_pend',ok:'q_ok',no:'q_no'}[a.st])}</span>`:`<button class="ac" onclick="answerQ('${q.id}')">${t('q_ans_now')}</button>`}</div></div>`;}).join(''):`<div class="card mu">${t('q_none_open')}</div>`;}
+   const act=a?`<span class="${a.st=='ok'?'pos':a.st=='no'?'neg':'mu'}">${t({pending:'q_pend',ok:'q_ok',no:'q_no'}[a.st])}</span>`:`${q.hk?`<input id="ai_${q.id}" placeholder="${t('q_type_ans')}" autocomplete="off">`:''}<button class="ac" onclick="answerQ('${q.id}')">${t('q_ans_now')}</button>`;
+   return `<div class="card q"><div class="qh"><div><p class="mu small" style="margin:0">${esc(cname(q.cid))} | ${esc((U(q.d)||{}).name||'')}${q.hk?' | '+t('q_auto'):''}</p><b>${esc(q.t)}</b></div><span class="pill gold">${q.p} ${t('pts_u')}</span></div><div style="margin-top:10px">${act}</div></div>`;}).join(''):`<div class="card mu">${t('q_none_open')}</div>`;}
  return scoped(()=>{
   const mine=db.qs.filter(q=>q.cid==cur).sort((a,b)=>b.ts-a.ts);
-  const form=me.role==1?`<div class="card narrow"><h3>${t('q_new')}</h3><input id="qt" placeholder="${t('q_text')}"><input id="qp" type="number" min="1" max="1000" placeholder="${t('q_ppl')}"><button class="ac" onclick="postQ()">${t('q_post')}</button></div>`:'';
-  return form+(mine.length?mine.map(q=>{const as=db.ans.filter(a=>a.q==q.id).sort((a,b)=>a.ts-b.ts);
-   return `<div class="card q"><div class="qh"><b>${esc(q.t)}</b><span class="pill gold">${q.p} ${t('pts_u')}</span></div><p class="mu small" style="margin:4px 0">${t(q.open?'q_open':'q_closed')} | ${t('q_answers',as.length)}</p>
-   ${as.map(a=>`<div class="ar"><span>${esc((U(a.s)||{}).name||'?')}</span>${a.st=='pending'?`<span><button class="ac sm" onclick="judge('${a.id}',true)">${t('q_acc')}</button> <button class="red" onclick="judge('${a.id}',false)">${t('q_rej')}</button></span>`:`<span class="${a.st=='ok'?'pos':'neg'}">${t(a.st=='ok'?'q_given':'q_rejd')}</span>`}</div>`).join('')}
+  const form=me.role==1?`<div class="card narrow"><h3>${t('q_new')}</h3><input id="qt" placeholder="${t('q_text')}"><input id="qp" type="number" min="1" max="1000" placeholder="${t('q_ppl')}"><input id="qk" placeholder="${t('q_key')}" autocomplete="off"><input id="qw" type="number" min="0" max="1000" placeholder="${t('q_win')}"><button class="ac" onclick="postQ()">${t('q_post')}</button></div>`:'';
+  return form+(mine.length?mine.map(q=>{const as=db.ans.filter(a=>a.q==q.id).sort((a,b)=>a.ts-b.ts),won=as.filter(a=>a.st=='ok').length;
+   return `<div class="card q"><div class="qh"><b>${esc(q.t)}</b><span class="pill gold">${q.p} ${t('pts_u')}</span></div><p class="mu small" style="margin:4px 0">${t(q.open?'q_open':'q_closed')} | ${t('q_answers',as.length)}${q.hk?' | '+t('q_auto'):''}${q.w>0?' | '+t('q_winners',won,q.w):''}</p>
+   ${as.map(a=>`<div class="ar"><span>${esc((U(a.s)||{}).name||'?')}${a.a?': <b>'+esc(a.a)+'</b>':''}</span>${a.st=='pending'?`<span><button class="ac sm" onclick="judge('${a.id}',true)">${t('q_acc')}</button> <button class="red" onclick="judge('${a.id}',false)">${t('q_rej')}</button></span>`:`<span class="${a.st=='ok'?'pos':'neg'}">${t(a.st=='ok'?'q_given':'q_rejd')}</span>`}</div>`).join('')}
    ${me.role==1?`<div class="qa"><button class="out" onclick="closeQ('${q.id}',${!q.open})">${t(q.open?'q_close':'q_reopen')}</button> <button class="red" onclick="delQ('${q.id}')">${t('q_del')}</button></div>`:''}</div>`;}).join(''):`<div class="card mu">${t('q_none')}</div>`);
  })();
 },
 gv:scoped(()=>{const s=myStudents();return `<div class="card narrow"><h3>${t('gv_h')}</h3>${s.length?`<select id="gs">${opts(s.map(({u})=>[u.id,u.name+' ('+t('year_n',u.lv)+')']))}</select><input id="gq" placeholder="${t('gv_why')}"><input id="gp" type="number" min="1" max="1000" placeholder="${t('gv_p')}"><button class="ac" onclick="give()">${t('gv_btn')}</button>`:`<p class="mu">${t('gv_none')}</p>`}</div>`;}),
-rw:scoped(()=>`<div class="card narrow"><h3>${t('rw_h')}</h3><input id="rt" placeholder="${t('rw_name')}"><input id="rc" type="number" min="1" placeholder="${t('rw_cost')}"><select id="rk">${opts(Object.entries(CAT()))}</select><select id="rl">${lvOpts(me.fac,1)}</select><button class="ac" onclick="addRw()">${t('co_add')}</button></div>
- <div class="card"><h3>${t('rw_mine')}</h3>${tbl([t('c_rw'),t('c_cat'),t('c_cost'),t('c_year'),''],db.rw.filter(r=>r.cid==cur).map(r=>[esc(r.t),CAT()[r.cat||'shop'],r.c+' '+t('pts_u'),r.lv?t('year_n',r.lv):t('all_yrs'),`<button class="red" onclick="delRw('${r.id}')">${t('q_del')}</button>`]))}</div>`),
+rw:scoped(()=>`<div class="card narrow"><h3>${t('rw_h')}</h3><input id="rt" placeholder="${t('rw_name')}"><input id="rc" type="number" min="1" placeholder="${t('rw_cost')}"><input id="rs" type="number" min="0" placeholder="${t('rw_stock')}"><input id="rv" placeholder="${t('rw_prov')}"><select id="rk">${opts(Object.entries(CAT()))}</select><select id="rl">${lvOpts(me.fac,1)}</select><button class="ac" onclick="addRw()">${t('co_add')}</button></div>
+ <div class="card"><h3>${t('rw_mine')}</h3>${tbl([t('c_rw'),t('c_cat'),t('c_cost'),t('c_stock'),t('c_year'),''],db.rw.filter(r=>r.cid==cur).map(r=>[esc(r.t)+(r.pv?' <span class="mu small">('+esc(r.pv)+')</span>':''),CAT()[r.cat||'shop'],r.c+' '+t('pts_u'),r.sk===undefined?'∞':r.sk,r.lv?t('year_n',r.lv):t('all_yrs'),(r.sk===undefined?'':`<button class="out sm" onclick="restock('${r.id}')">${t('c_stock')}</button> `)+`<button class="red" onclick="delRw('${r.id}')">${t('q_del')}</button>`]))}</div>`),
 bd:scoped(()=>`<div class="card"><h3>${t('bd_h')}</h3><select class="noprint" onchange="lvf=+this.value;render()">${lvOpts((U(docId())||me).fac,1).replace(`value="${lvf}"`,`value="${lvf}" selected`)}</select>${tbl(bdHead(),bdRows().map(r=>[r[0],esc(r[1]),r[2],'<b>'+r[3]+'</b>']))}${expBtns('bd')}</div>`),
 hs:()=>`<div class="card"><h3>${t('hs_h')}</h3>${tbl(hsHead(),hsRows().map(r=>[r[0],esc(r[1]),esc(r[2]),r[3],`<span class="${r[4][0]=='+'?'pos':'neg'}">${r[4]}</span>`,esc(r[5]),esc(r[6])]))}${expBtns('hs')}</div>`,
-pt:()=>{const e=db.enr.filter(x=>x.s==me.id);return e.length?`<div class="grid">${e.map(x=>`<div class="card"><p class="mu small" style="margin:0">${esc((U(x.d)||{}).name||'?')}</p><h3>${esc(cname(x.cid))}</h3><div class="big">${x.p}</div><p class="mu small" style="margin:0">${t('pts_u')}</p></div>`).join('')}</div>`:needCourse();},
+pt:()=>{const e=db.enr.filter(x=>x.s==me.id);return e.length?`<div class="grid">${e.map(x=>`<div class="card"><p class="mu small" style="margin:0">${esc((U(x.d)||{}).name||'?')}</p>${(U(x.d)||{}).info?`<p class="mu small" style="margin:0">${esc(U(x.d).info)}${U(x.d).sch?' | '+esc(U(x.d).sch):''}</p>`:''}<h3>${esc(cname(x.cid))}</h3><div class="big">${x.p}</div><p class="mu small" style="margin:0">${t('pts_u')}</p></div>`).join('')}</div>`:needCourse();},
 rd:scoped(()=>{
  const en=db.enr.find(e=>e.cid==cur&&e.s==me.id)||{p:0};
  const all=db.rw.filter(r=>r.cid==cur&&(!r.lv||r.lv==me.lv)),list=all.filter(r=>(r.cat||'shop')==rcat);
  return `<div class="card"><div class="big">${en.p}</div><p class="mu small" style="margin:0">${t('avail')}</p></div>
  <div class="tabs">${Object.entries(CAT()).map(([k,l])=>`<button class="${k==rcat?'on':''}" onclick="rcat='${k}';render()">${l} (${all.filter(r=>(r.cat||'shop')==k).length})</button>`).join('')}</div>
- <div class="grid">${list.map(r=>`<div class="card"><div class="tile">${CI[r.cat||'shop']}</div><h3>${esc(r.t)}</h3><div class="big">${r.c}</div><p class="mu small">${t('pts_u')}</p><button class="ac" ${en.p<r.c?'disabled style="opacity:.5"':''} onclick="redeem('${r.id}')">${t('redeem')}</button></div>`).join('')||`<div class="card mu">${t('none_cat')}</div>`}</div>`;}),
+ <div class="grid">${list.map(r=>`<div class="card"><div class="tile">${CI[r.cat||'shop']}</div><h3>${esc(r.t)}</h3>${r.pv?`<p class="mu small" style="margin:0">${esc(r.pv)}</p>`:''}<div class="big">${r.c}</div><p class="mu small" style="margin:0">${t('pts_u')}${r.sk!==undefined?' | '+(r.sk<1?t('sold_out'):t('left',r.sk)):''}</p><button class="ac" style="margin-top:8px" ${en.p<r.c||(r.sk!==undefined&&r.sk<1)?'disabled style="opacity:.5"':''} onclick="redeem('${r.id}')">${t('redeem')}</button></div>`).join('')||`<div class="card mu">${t('none_cat')}</div>`}</div>`;}),
 an:()=>{
  if(me.role==3){
   if(!db.enr.length)return needCourse();
-  const cids=db.enr.map(e=>e.cid),list=db.an.filter(a=>cids.includes(a.cid)).sort((a,b)=>b.ts-a.ts);
+  const cids=db.enr.map(e=>e.cid),list=sortAn(db.an.filter(a=>cids.includes(a.cid)));
   return list.length?list.map(annCard).join(''):`<div class="card mu">${t('an_none')}</div>`;}
  return scoped(()=>{
-  const list=db.an.filter(a=>a.cid==cur).sort((a,b)=>b.ts-a.ts);
-  const form=me.role==1?`<div class="card narrow"><h3>${t('an_h')}</h3><input id="at" placeholder="${t('an_ph')}"><button class="ac" onclick="postAn()">${t('q_post')}</button></div>`:'';
+  const list=sortAn(db.an.filter(a=>a.cid==cur));
+  const form=`<div class="card narrow"><h3>${t('an_h')}</h3><input id="ah" placeholder="${t('an_title')}"><input id="at" placeholder="${t('an_ph')}">${me.role==1?`<label><input type="checkbox" id="ap" style="width:auto;margin:0 6px"> ${t('an_pin')}</label><br>`:''}<button class="ac" style="margin-top:8px" onclick="postAn()">${t('q_post')}</button></div>`;
   return form+(list.length?list.map(annCard).join(''):`<div class="card mu">${t('an_none')}</div>`);
  })();
 },
@@ -488,7 +556,13 @@ ach:()=>{
  <div class="card"><h3>${t('ach_course')}</h3>${Object.keys(byC).length?Object.entries(byC).map(([k,vv])=>`<div class="bar"><span>${esc(cname(k))}</span><div><i style="width:${Math.round(vv/mx*100)}%"></i></div><b>${vv}</b></div>`).join(''):`<p class="mu">${t('ach_none')}</p>`}</div>
  <div class="card"><h3>${t('badges_h')} (${B.filter(b=>b[2]).length}/${B.length})</h3><div class="grid sm">${B.map(b=>`<div class="badge ${b[2]?'on':''}"><div class="be">${b[0]}</div><div>${t(b[1])}</div></div>`).join('')}</div></div>`;
 },
+ded:scoped(()=>{
+ const s=myStudents(),isDoc=me.role==1,reqs=db.req.filter(r=>r.cid==cur).sort((a,b)=>b.ts-a.ts);
+ return `<div class="card narrow"><h3>${t('ded_h')}</h3>${s.length?`<select id="ds">${opts(s.map(({u,e})=>[u.id,u.name+' ('+e.p+')']))}</select><input id="dr" placeholder="${t('ded_reason')}"><input id="dp" type="number" min="1" max="1000" placeholder="${t('gv_p')}"><button class="ac" onclick="deduct()">${t(isDoc?'ded_btn':'ded_req_btn')}</button>`:`<p class="mu">${t('gv_none')}</p>`}</div>
+ <div class="card"><h3>${t('ded_req_h')}</h3>${tbl([t('c_student'),t('c_pts'),t('ded_reason'),t('c_by'),t('c_status'),''],reqs.map(r=>[esc((U(r.s)||{}).name||'?'),r.p,esc(r.r),esc((U(r.g)||{}).name||'?'),`<span class="${r.st=='APPROVED'?'pos':r.st=='REJECTED'?'neg':'mu'}">${t({PENDING:'ded_pending',APPROVED:'st_approved',REJECTED:'st_rejected'}[r.st]||'ded_pending')}</span>`,isDoc&&r.st=='PENDING'?`<button class="ac sm" onclick="decideReq('${r.id}',true)">${t('ded_approve')}</button> <button class="red" onclick="decideReq('${r.id}',false)">${t('q_rej')}</button>`:'']))}</div>`;
+}),
 ac:()=>`<div class="card narrow"><h3>${t('ac_h')}</h3><p class="mu small" style="margin-top:0">${esc(me.name)} | ${roleName(me.role)} | ${esc(me.un||'')}<br>${esc((auth().currentUser||{}).email||'')}</p>
+ ${me.role!=3?`<h3>${t('ac_prof_h')}</h3><input id="pi" placeholder="${t('ac_info')}" value="${esc(me.info||'')}"><input id="ps" placeholder="${t('ac_sched')}" value="${esc(me.sch||'')}"><button class="ac" onclick="saveProfile()">${t('save')}</button>`:''}
  <h3>${t('lang_h')}</h3><p>${langBtn()}</p>
  <h3>${t('pw_h')}</h3><input id="cp0" type="password" placeholder="${t('pw_cur')}" autocomplete="current-password"><input id="cp1" type="password" placeholder="${t('pw_new')}" autocomplete="new-password"><input id="cp2" type="password" placeholder="${t('pw_conf')}" autocomplete="new-password"><button class="ac" onclick="changePw()">${t('change')}</button></div>`,
 ad:()=>{
