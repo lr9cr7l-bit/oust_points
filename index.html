@@ -74,6 +74,7 @@ button.sm{padding:5px 12px;font-size:.9rem}
 .grid.sm{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .badge{text-align:center;border:1px dashed var(--bd);border-radius:14px;padding:12px 8px;opacity:.45;filter:grayscale(1)}
 .badge.on{opacity:1;filter:none;border:1px solid var(--gd);background:var(--card)}.badge .be{font-size:2rem}
+.danger{border-color:#dc2626}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -207,7 +208,17 @@ m_ded_need:["اكتب السبب وعدد النقاط (1 إلى 1000)","Enter t
 rw_stock:["المخزون (عدد القطع)","Stock (items)"],rw_prov:["الجهة المقدمة (اختياري)","Provider (optional)"],c_stock:["المخزون","Stock"],
 left:["متبقي {0}","{0} left"],sold_out:["نفد المخزون","Out of stock"],m_soldout:["نفد مخزون هذه المكافأة","This reward is out of stock"],
 an_title:["عنوان الإعلان","Title"],an_pin:["تثبيت","Pin"],an_unpin:["إلغاء التثبيت","Unpin"],
-ac_prof_h:["بياناتي الوظيفية","Staff profile"],ac_info:["المادة / الوظيفة","Course / role"],ac_sched:["الجدول / ساعات المكتب","Schedule / office hours"]
+ac_prof_h:["بياناتي الوظيفية","Staff profile"],ac_info:["المادة / الوظيفة","Course / role"],ac_sched:["الجدول / ساعات المكتب","Schedule / office hours"],
+del_h:["حذف الحساب","Delete account"],
+del_note_stu:["سيتم حذف حسابك ونقاطك وإجاباتك واسمك من ترتيب الكلية نهائيا. يبقى سجل العمليات القديمة عند الدكتور بدون اسمك.","Your account, points, answers and your place in the faculty ranking will be permanently deleted. Old history lines stay with the doctor without your name."],
+del_note_staff:["سيتم حذف حسابك وكل ما أنشأته (المواد والأسئلة والمكافآت والإعلانات وطلبات الخصم) نهائيا. لا يمكن الحذف لو عندك طلاب مسجلون في موادك.","Your account and everything you created (courses, questions, rewards, announcements, requests) will be permanently deleted. You cannot delete while students are enrolled in your courses."],
+del_note_ta:["سيتم حذف حسابك وإعلاناتك وطلبات الخصم التي أرسلتها نهائيا.","Your account, your announcements and the deduction requests you sent will be permanently deleted."],
+del_pw:["اكتب كلمة المرور لتأكيد الحذف","Enter your password to confirm"],del_btn:["حذف حسابي نهائيا","Delete my account permanently"],
+del_confirm:["سيتم حذف الحساب نهائيا ولا يمكن التراجع. هل أنت متأكد؟","The account will be deleted permanently. This cannot be undone. Are you sure?"],
+m_del_ok:["تم حذف الحساب","Account deleted"],m_del_pw:["أدخل كلمة المرور الحالية","Enter your current password"],
+m_del_students:["لا يمكن الحذف: لديك طلاب مسجلون في موادك. أزلهم من تاب الطلاب أولا.","Cannot delete: students are enrolled in your courses. Remove them from the Students tab first."],
+m_del_admin:["حساب المدير لا يُحذف من هنا. أزله من قائمة المديرين في Firebase أولا.","An admin account cannot be deleted here. Remove it from the admins list in Firebase first."],
+m_del_fail:["تعذر حذف الحساب بالكامل، حاول مرة أخرى","Could not fully delete the account, please try again"]
 };
 let lang='ar';try{lang=localStorage.getItem('oust_lang')||'ar';}catch(e){}
 const t=(k,...a)=>{let s=(D[k]||[k,k])[lang=='ar'?0:1];a.forEach((x,i)=>{s=s.split('{'+i+'}').join(x);});return s;};
@@ -460,6 +471,42 @@ async function redeem(id){
  try{await b.commit();toast(t('m_redeemed',r.t));}catch(e){toast(t('m_fail'),1);}
 }
 async function toggleSus(id,on){try{const r=fs().collection('suspended').doc(id);if(on)await r.set({ts:Date.now()});else await r.delete();}catch(e){toast(t('m_fail'),1);}}
+let deleting=false;
+async function deleteAccount(){
+ if(deleting||!me)return;
+ const u=auth().currentUser,pw=$('dpw').value,id=me.id,C=c=>fs().collection(c);
+ if(!pw)return toast(t('m_del_pw'),1);
+ if(me.admin)return toast(t('m_del_admin'),1);
+ if(me.role==1&&db.enr.some(e=>e.d==id))return toast(t('m_del_students'),1);
+ if(!confirm(t('del_confirm')))return;
+ try{await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,pw));}catch(e){return toast(t('m_pw_wrong'),1);}
+ // everything that belongs to this user (groups of documents that must be deleted together)
+ const groups=[],one=(c,i)=>groups.push([C(c).doc(i)]);
+ if(me.role==3){
+  db.enr.filter(e=>e.s==id).forEach(e=>one('enr',e.id));db.ans.filter(a=>a.s==id).forEach(a=>one('answers',a.id));
+  if(db.board.some(x=>x.id==id))one('board',id);
+ }else{
+  db.an.filter(a=>a.g==id||a.d==id).forEach(a=>one('announcements',a.id));
+  db.req.filter(r=>r.g==id||r.d==id).forEach(r=>one('requests',r.id));
+  if(me.role==1){
+   db.qs.filter(q=>q.d==id).forEach(q=>groups.push(q.hk?[C('questions').doc(q.id),C('qkeys').doc(q.id)]:[C('questions').doc(q.id)]));
+   db.rw.filter(r=>r.d==id).forEach(r=>one('rewards',r.id));
+   db.courses.filter(c=>c.d==id).forEach(c=>one('courses',c.id));
+  }
+ }
+ deleting=true;const un=me.un,staff=me.role!=3;stopListeners();
+ try{
+  await C('deleting').doc(id).set({ts:Date.now()});   // marker: the rules allow deleting own data only while it exists
+  let chunk=[];const flush=async()=>{if(!chunk.length)return;const b=fs().batch();chunk.forEach(r=>b.delete(r));await b.commit();chunk=[];};
+  for(const g of groups){if(chunk.length+g.length>400)await flush();chunk.push.apply(chunk,g);}
+  await flush();
+  try{await C('unames').doc(un).delete();}catch(e){}
+  if(staff){try{await C('reg').doc(id).delete();}catch(e){}}
+  const b=fs().batch();b.delete(C('users').doc(id));b.delete(C('deleting').doc(id));await b.commit();
+  await u.delete();
+  deleting=false;me=null;home=true;toast(t('m_del_ok'));render();
+ }catch(e){deleting=false;toast(t('m_del_fail')+' ('+(e.code||e.message)+')',1);if(me)startListeners();}
+}
 async function saveProfile(){const info=v('pi'),sch=v('ps');try{await fs().collection('users').doc(me.id).update({info,sch});me.info=info;me.sch=sch;toast(t('m_saved'));}catch(e){toast(t('m_fail'),1);}}
 async function saveCode(){
  const c=v('ac2');if(c.length<4)return toast(t('m_code4'),1);
@@ -564,7 +611,8 @@ ded:scoped(()=>{
 ac:()=>`<div class="card narrow"><h3>${t('ac_h')}</h3><p class="mu small" style="margin-top:0">${esc(me.name)} | ${roleName(me.role)} | ${esc(me.un||'')}<br>${esc((auth().currentUser||{}).email||'')}</p>
  ${me.role!=3?`<h3>${t('ac_prof_h')}</h3><input id="pi" placeholder="${t('ac_info')}" value="${esc(me.info||'')}"><input id="ps" placeholder="${t('ac_sched')}" value="${esc(me.sch||'')}"><button class="ac" onclick="saveProfile()">${t('save')}</button>`:''}
  <h3>${t('lang_h')}</h3><p>${langBtn()}</p>
- <h3>${t('pw_h')}</h3><input id="cp0" type="password" placeholder="${t('pw_cur')}" autocomplete="current-password"><input id="cp1" type="password" placeholder="${t('pw_new')}" autocomplete="new-password"><input id="cp2" type="password" placeholder="${t('pw_conf')}" autocomplete="new-password"><button class="ac" onclick="changePw()">${t('change')}</button></div>`,
+ <h3>${t('pw_h')}</h3><input id="cp0" type="password" placeholder="${t('pw_cur')}" autocomplete="current-password"><input id="cp1" type="password" placeholder="${t('pw_new')}" autocomplete="new-password"><input id="cp2" type="password" placeholder="${t('pw_conf')}" autocomplete="new-password"><button class="ac" onclick="changePw()">${t('change')}</button></div>
+ <div class="card narrow danger"><h3>${t('del_h')}</h3><p class="mu small" style="margin-top:0">${t(me.role==3?'del_note_stu':me.role==1?'del_note_staff':'del_note_ta')}</p><input id="dpw" type="password" placeholder="${t('del_pw')}" autocomplete="current-password"><button class="red" onclick="deleteAccount()">${t('del_btn')}</button></div>`,
 ad:()=>{
  const us=db.users,docs=us.filter(u=>u.role==1),tas=us.filter(u=>u.role==2),stu=us.filter(u=>u.role==3);
  const sum=ty=>db.hist.filter(h=>h.t==ty).reduce((a,h)=>a+h.p,0),facOf=id=>(U(id)||{}).fac;
