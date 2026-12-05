@@ -218,7 +218,20 @@ del_confirm:["سيتم حذف الحساب نهائيا ولا يمكن التر
 m_del_ok:["تم حذف الحساب","Account deleted"],m_del_pw:["أدخل كلمة المرور الحالية","Enter your current password"],
 m_del_students:["لا يمكن الحذف: لديك طلاب مسجلون في موادك. أزلهم من تاب الطلاب أولا.","Cannot delete: students are enrolled in your courses. Remove them from the Students tab first."],
 m_del_admin:["حساب المدير لا يُحذف من هنا. أزله من قائمة المديرين في Firebase أولا.","An admin account cannot be deleted here. Remove it from the admins list in Firebase first."],
-m_del_fail:["تعذر حذف الحساب بالكامل، حاول مرة أخرى","Could not fully delete the account, please try again"]
+m_del_fail:["تعذر حذف الحساب بالكامل، حاول مرة أخرى","Could not fully delete the account, please try again"],
+r_store:["متجر","Store"],store_code:["كود المتاجر","Store code"],store_name:["اسم المتجر","Store name"],
+tb_of:["عروضي","My offers"],tb_od:["الطلبات","Orders"],tb_sh:["متاجر الجامعة","Campus stores"],
+of_h:["إضافة عرض جديد","Add a new offer"],of_name:["اسم المنتج أو الخدمة","Product or service name"],of_cost:["السعر بالنقاط","Price in points"],
+of_mine:["عروض المتجر","Store offers"],of_avail:["متاح","Available"],of_off:["غير متاح","Unavailable"],
+c_store:["المتجر","Store"],c_item:["المنتج","Item"],os_new:["قيد التجهيز","Preparing"],os_done:["تم التسليم","Delivered"],os_refund:["مُسترد","Refunded"],
+od_deliver:["تسليم","Deliver"],od_refund:["استرداد","Refund"],
+sh_pay:["ادفع من رصيد مادة","Pay from the balance of"],sh_buy:["شراء","Buy"],sh_none:["لا توجد عروض في المتاجر بعد.","No store offers yet."],sh_orders:["مشترياتي","My purchases"],
+op_store:["شراء من متجر","Store purchase"],k_store:["متاجر","Stores"],k_orders:["طلبات المتاجر","Store orders"],ad_stores:["إدارة المتاجر","Manage stores"],
+ad_store_code:["كود المتاجر الحالي","Current store code"],ad_staff_code:["كود الهيئة التدريسية الحالي","Current staff code"],c_offers:["العروض","Offers"],c_orders:["الطلبات","Orders"],
+m_bought:["تم الشراء: {0}","Purchased: {0}"],m_refunded:["تم الاسترداد وإرجاع النقاط للطالب","Refunded; the points went back to the student"],m_delivered:["تم تسجيل التسليم","Marked as delivered"],
+m_del_orders:["عندك طلبات جديدة لم تُسلَّم، سلّمها أو استردها أولا.","You have new orders; deliver or refund them first."],
+del_note_store:["سيتم حذف حسابك وعروضك نهائيا. تبقى سجلات الطلبات القديمة عند الطلاب.","Your account and offers will be permanently deleted. Old order records stay with the students."],
+n_new:["طلبات جديدة","New orders"]
 };
 let lang='ar';try{lang=localStorage.getItem('oust_lang')||'ar';}catch(e){}
 const t=(k,...a)=>{let s=(D[k]||[k,k])[lang=='ar'?0:1];a.forEach((x,i)=>{s=s.split('{'+i+'}').join(x);});return s;};
@@ -226,14 +239,14 @@ function applyLang(){document.documentElement.lang=lang;document.documentElement
 function setLang(l){lang=l;try{localStorage.setItem('oust_lang',l);}catch(e){}applyLang();render();}
 const fname=i=>lang=='ar'?F[i].n:FE[i],dloc=()=>lang=='ar'?'ar-EG':'en-GB';
 const langBtn=()=>`<button class="out" onclick="setLang('${lang=='ar'?'en':'ar'}')">${lang=='ar'?'EN':'عربي'}</button>`;
-const roleName=r=>t(r==1?'r_doc':r==2?'r_ta':'r_stu');
+const roleName=r=>t(r==1?'r_doc':r==2?'r_ta':r==4?'r_store':'r_stu');
 
 // ---------- Firebase layer ----------
 const CLOUD=!/^YOUR/.test(firebaseConfig.apiKey);
 const fs=()=>firebase.firestore(),auth=()=>firebase.auth(),inc=n=>firebase.firestore.FieldValue.increment(n);
-const emptyDb=()=>({users:[],courses:[],enr:[],rw:[],hist:[],qs:[],ans:[],sus:[],an:[],board:[],req:[]});
-let db=emptyDb(),subs=[],doctors=[],registering=false,adminCode='';
-let me=null,tab='',at='l',home=true,cur='',lvf=0,rcat='shop',lbY=0;
+const emptyDb=()=>({users:[],courses:[],enr:[],rw:[],hist:[],qs:[],ans:[],sus:[],an:[],board:[],req:[],offers:[],orders:[]});
+let db=emptyDb(),subs=[],doctors=[],registering=false,adminCode='',adminStore='';
+let me=null,tab='',at='l',home=true,cur='',lvf=0,rcat='shop',lbY=0,payC='';
 const docId=()=>me.role==1?me.id:me.sup;
 function stopListeners(){subs.forEach(f=>f());subs=[];db=emptyDb();}
 function refresh(){const a=document.activeElement;if(!(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))render();}
@@ -242,11 +255,14 @@ function startListeners(){
  const d=docId(),C=c=>fs().collection(c),err=()=>toast(t('m_load'),1);
  const mine=c=>me.role==3?C(c).where('s','==',me.id):me.admin?C(c):C(c).where('d','==',d);
  const sub=(q,k)=>q.onSnapshot(s=>{db[k]=s.docs.map(x=>({id:x.id,...x.data()}));refresh();if(k=='ans'||k=='qs')autoGrade();},err);
+ if(me.role==4){subs=[sub(C('users'),'users'),sub(C('offers'),'offers'),sub(C('orders').where('o','==',me.id),'orders')];return;}
  subs=[sub(C('users'),'users'),sub(C('courses'),'courses'),sub(C('rewards'),'rw'),sub(C('questions'),'qs'),sub(mine('enr'),'enr'),sub(mine('hist'),'hist'),sub(mine('answers'),'ans'),sub(C('announcements'),'an'),sub(C('board').where('fac','==',me.fac),'board')];
  if(me.role!=3)subs.push(sub(me.admin?C('requests'):C('requests').where('d','==',d),'req'));
+ if(me.role==3||me.admin)subs.push(sub(C('offers'),'offers'));
+ if(me.admin)subs.push(sub(C('orders'),'orders'));else if(me.role==3)subs.push(sub(C('orders').where('s','==',me.id),'orders'));
  if(me.admin){
   subs.push(C('suspended').onSnapshot(s=>{db.sus=s.docs.map(x=>x.id);refresh();},err));
-  C('config').doc('codes').get().then(x=>{adminCode=x.exists?(x.data().staff||''):'';refresh();}).catch(()=>{});
+  C('config').doc('codes').get().then(x=>{adminCode=x.exists?(x.data().staff||''):'';adminStore=x.exists?(x.data().store||''):'';refresh();}).catch(()=>{});
  }
 }
 async function enter(u){
@@ -297,15 +313,15 @@ async function login(){
 }
 function logout(){home=true;auth().signOut();}
 let rg={role:1,fac:0,n:'',un:'',em:'',lv:1,sup:'',code:''};
-function rgSync(){rg={role:+$('rr').value,fac:+$('rf').value,n:v('rn'),un:v('ru'),em:v('re'),code:v('rc'),lv:$('rl2')?+$('rl2').value:1,sup:$('rs')?$('rs').value:''};}
+function rgSync(){rg={role:+$('rr').value,fac:$('rf')?+$('rf').value:0,n:v('rn'),un:v('ru'),em:v('re'),code:v('rc'),lv:$('rl2')?+$('rl2').value:1,sup:$('rs')?$('rs').value:''};}
 function rgChange(){rgSync();rg.sup='';render();}
 function regForm(){
  const docs=doctors.filter(u=>u.fac==rg.fac);
- return `<select id="rr" onchange="rgChange()">${opts([[1,t('r_doc')],[2,t('r_ta')],[3,t('r_stu')]],rg.role)}</select>
- <select id="rf" onchange="rgChange()">${opts(F.map((f,i)=>[i,fname(i)]),rg.fac)}</select>
- <input id="rn" placeholder="${t('full_name')}" value="${esc(rg.n)}"><input id="ru" placeholder="${t(rg.role==3?'uni_code_ph':'username')}" value="${esc(rg.un)}" autocapitalize="none">
+ return `<select id="rr" onchange="rgChange()">${opts([[1,t('r_doc')],[2,t('r_ta')],[3,t('r_stu')],[4,t('r_store')]],rg.role)}</select>
+ ${rg.role!=4?`<select id="rf" onchange="rgChange()">${opts(F.map((f,i)=>[i,fname(i)]),rg.fac)}</select>`:''}
+ <input id="rn" placeholder="${t(rg.role==4?'store_name':'full_name')}" value="${esc(rg.n)}"><input id="ru" placeholder="${t(rg.role==3?'uni_code_ph':'username')}" value="${esc(rg.un)}" autocapitalize="none">
  ${rg.role!=3?`<input id="re" type="email" placeholder="${t('email')}" value="${esc(rg.em)}" autocapitalize="none" autocomplete="email">`:''}<input id="rp" type="password" placeholder="${t('password6')}" autocomplete="new-password">
- ${rg.role!=3?`<input id="rc" placeholder="${t('staff_code')}" value="${esc(rg.code)}">`:''}
+ ${rg.role!=3?`<input id="rc" placeholder="${t(rg.role==4?'store_code':'staff_code')}" value="${esc(rg.code)}">`:''}
  ${rg.role==2?`<select id="rs">${docs.length?opts(docs.map(d=>[d.id,t('sup_pick',d.name)]),rg.sup):`<option value="">${t('no_doc')}</option>`}</select>`:''}
  ${rg.role==3?`<select id="rl2">${opts(Array.from({length:F[rg.fac].lv},(_,i)=>[i+1,t('year_n',i+1)]),rg.lv)}</select>`:''}
  <button class="ac" onclick="reg()">${t('register')}</button>`;}
@@ -325,7 +341,7 @@ async function reg(){
   const uid=cred.user.uid;
   step='name';await fs().collection('unames').doc(un).set({uid});
   if(rg.role!=3){step='code';await fs().collection('reg').doc(uid).set({code:rg.code});}
-  step='';await fs().collection('users').doc(uid).set({name:rg.n,un,role:rg.role,fac:rg.fac,lv:rg.role==3?rg.lv:0,sup:rg.role==2?rg.sup:''});
+  step='';await fs().collection('users').doc(uid).set({name:rg.n,un,role:rg.role,fac:rg.role==4?0:rg.fac,lv:rg.role==3?rg.lv:0,sup:rg.role==2?rg.sup:''});
   rg={role:1,fac:0,n:'',un:'',em:'',lv:1,sup:'',code:''};
   registering=false;loadDoctors();await enter(cred.user);toast(t('m_created'));
  }catch(e){
@@ -417,7 +433,7 @@ async function judge(aid,ok,quiet){
 // answers that match the stored correct answer are accepted automatically while a doctor/TA has the site open
 let grading=false;const tried=new Set(),keyCache={};
 async function autoGrade(){
- if(grading||!me||me.role==3||!CLOUD)return;
+ if(grading||!me||me.role==3||me.role==4||!CLOUD)return;
  const todo=db.ans.filter(a=>a.st=='pending'&&a.d==docId()&&!tried.has(a.id)&&(db.qs.find(x=>x.id==a.q)||{}).hk).sort((x,y)=>x.ts-y.ts);
  if(!todo.length)return;
  grading=true;let n=0;const wc={};
@@ -471,6 +487,31 @@ async function redeem(id){
  try{await b.commit();toast(t('m_redeemed',r.t));}catch(e){toast(t('m_fail'),1);}
 }
 async function toggleSus(id,on){try{const r=fs().collection('suspended').doc(id);if(on)await r.set({ts:Date.now()});else await r.delete();}catch(e){toast(t('m_fail'),1);}}
+async function addOffer(){
+ const x=v('on'),c=parseInt($('oc').value,10);
+ if(!x||!(c>=1))return toast(t('m_need_rw'),1);
+ try{await fs().collection('offers').add({s:me.id,t:x,c,on:true});$('on').value='';$('oc').value='';toast(t('m_added'));}catch(e){toast(t('m_fail'),1);}
+}
+async function toggleOffer(id,on){try{await fs().collection('offers').doc(id).update({on});}catch(e){toast(t('m_fail'),1);}}
+async function delOffer(id){try{await fs().collection('offers').doc(id).delete();}catch(e){toast(t('m_fail'),1);}}
+async function buy(oid){
+ const o=db.offers.find(x=>x.id==oid),cid=payC,e=db.enr.find(x=>x.cid==cid&&x.s==me.id);
+ if(!o||!o.on)return toast(t('m_soldout'),1);
+ if(!e||e.p<o.c)return toast(t('m_enough'),1);
+ const b=fs().batch();
+ b.update(fs().collection('enr').doc(cid+'_'+me.id),{p:inc(-o.c),lo:oid});
+ b.set(fs().collection('orders').doc(),{s:me.id,o:o.s,i:oid,t:o.t,c:o.c,cid,st:'NEW',ts:Date.now()});
+ b.set(fs().collection('hist').doc(),{cid,d:e.d,g:me.id,s:me.id,t:'STORE',p:o.c,n:o.t,ts:Date.now()});
+ try{await b.commit();toast(t('m_bought',o.t));}catch(x){toast(t('m_fail'),1);}
+}
+async function orderDone(id){try{await fs().collection('orders').doc(id).update({st:'DONE'});toast(t('m_delivered'));}catch(e){toast(t('m_fail'),1);}}
+async function orderRefund(id){
+ const o=db.orders.find(x=>x.id==id);if(!o)return;
+ const b=fs().batch();
+ b.update(fs().collection('orders').doc(id),{st:'REFUND'});
+ b.update(fs().collection('enr').doc(o.cid+'_'+o.s),{p:inc(o.c),lx:id});
+ try{await b.commit();toast(t('m_refunded'));}catch(e){toast(t('m_fail'),1);}
+}
 let deleting=false;
 async function deleteAccount(){
  if(deleting||!me)return;
@@ -478,6 +519,7 @@ async function deleteAccount(){
  if(!pw)return toast(t('m_del_pw'),1);
  if(me.admin)return toast(t('m_del_admin'),1);
  if(me.role==1&&db.enr.some(e=>e.d==id))return toast(t('m_del_students'),1);
+ if(me.role==4&&db.orders.some(o=>o.o==id&&o.st=='NEW'))return toast(t('m_del_orders'),1);
  if(!confirm(t('del_confirm')))return;
  try{await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,pw));}catch(e){return toast(t('m_pw_wrong'),1);}
  // everything that belongs to this user (groups of documents that must be deleted together)
@@ -493,6 +535,7 @@ async function deleteAccount(){
    db.rw.filter(r=>r.d==id).forEach(r=>one('rewards',r.id));
    db.courses.filter(c=>c.d==id).forEach(c=>one('courses',c.id));
   }
+  if(me.role==4)db.offers.filter(o=>o.s==id).forEach(o=>one('offers',o.id));
  }
  deleting=true;const un=me.un,staff=me.role!=3;stopListeners();
  try{
@@ -508,9 +551,9 @@ async function deleteAccount(){
  }catch(e){deleting=false;toast(t('m_del_fail')+' ('+(e.code||e.message)+')',1);if(me)startListeners();}
 }
 async function saveProfile(){const info=v('pi'),sch=v('ps');try{await fs().collection('users').doc(me.id).update({info,sch});me.info=info;me.sch=sch;toast(t('m_saved'));}catch(e){toast(t('m_fail'),1);}}
-async function saveCode(){
- const c=v('ac2');if(c.length<4)return toast(t('m_code4'),1);
- try{await fs().collection('config').doc('codes').set({staff:c},{merge:true});adminCode=c;$('ac2').value='';toast(t('m_saved'));refresh();}catch(e){toast(t('m_fail'),1);}
+async function saveCode(k){
+ const c=v(k=='store'?'ac3':'ac2');if(c.length<4)return toast(t('m_code4'),1);
+ try{await fs().collection('config').doc('codes').set(k=='store'?{store:c}:{staff:c},{merge:true});if(k=='store')adminStore=c;else adminCode=c;toast(t('m_saved'));refresh();}catch(e){toast(t('m_fail'),1);}
 }
 function exportCSV(name,head,rows){
  const q=x=>{x=String(x);if(/^[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
@@ -523,7 +566,7 @@ function exportCSV(name,head,rows){
 const bdHead=()=>['#',t('c_student'),t('c_year'),t('c_pts')];
 const hsHead=()=>[t('c_date'),t('c_course'),t('c_student'),t('c_op'),t('c_pts'),t('c_det'),t('c_by')];
 const bdRows=()=>myStudents().filter(x=>!lvf||x.u.lv==lvf).sort((a,b)=>b.e.p-a.e.p).map((x,i)=>[i+1,x.u.name,x.u.lv,x.e.p]);
-const hsRows=()=>db.hist.filter(r=>me.role==3?r.s==me.id:r.d==docId()).sort((a,b)=>b.ts-a.ts).map(r=>[new Date(r.ts).toLocaleDateString(dloc()),cname(r.cid),(U(r.s)||{}).name||'?',t(r.t=='GIVE'?'op_give':r.t=='DEDUCT'?'op_ded':'op_red'),(r.t=='GIVE'?'+':'-')+r.p,r.n,r.t!='REDEEM'?((U(r.g)||{}).name||''):'']);
+const hsRows=()=>db.hist.filter(r=>me.role==3?r.s==me.id:r.d==docId()).sort((a,b)=>b.ts-a.ts).map(r=>[new Date(r.ts).toLocaleDateString(dloc()),cname(r.cid),(U(r.s)||{}).name||'?',t(r.t=='GIVE'?'op_give':r.t=='DEDUCT'?'op_ded':r.t=='STORE'?'op_store':'op_red'),(r.t=='GIVE'?'+':'-')+r.p,r.n,(r.t=='GIVE'||r.t=='DEDUCT')?((U(r.g)||{}).name||''):'']);
 function doExport(k){if(k=='bd')exportCSV('leaderboard',bdHead(),bdRows());else exportCSV('history',hsHead(),hsRows());}
 const expBtns=k=>`<div style="margin-top:10px"><button class="out noprint" onclick="doExport('${k}')">${t('export')}</button> <button class="out noprint" onclick="window.print()">${t('print')}</button></div>`;
 function tbl(h,rows){return rows.length?`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:`<p class="mu">-</p>`;}
@@ -531,7 +574,8 @@ function tbl(h,rows){return rows.length?`<div class="scroll"><table><tr>${h.map(
 const TABS=()=>{
  const a=me.role==1?[['co',t('tb_co')],['st',t('tb_st')],['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['ded',t('tb_ded')],['rw',t('tb_rw')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
   :me.role==2?[['qs',t('tb_qs')],['an',t('tb_an')],['gv',t('tb_gv')],['ded',t('tb_ded')],['bd',t('tb_bd')],['hs',t('tb_hs')]]
-  :[['qs',t('tb_qss')],['an',t('tb_an')],['pt',t('tb_pt')],['rd',t('tb_rd')],['ach',t('tb_ach')],['lb',t('tb_lb')],['hs',t('tb_hss')]];
+  :me.role==4?[['of',t('tb_of')],['od',t('tb_od')]]
+  :[['qs',t('tb_qss')],['an',t('tb_an')],['pt',t('tb_pt')],['rd',t('tb_rd')],['sh',t('tb_sh')],['ach',t('tb_ach')],['lb',t('tb_lb')],['hs',t('tb_hss')]];
  a.push(['ac',t('tb_ac')]);if(me.admin)a.push(['ad',t('tb_ad')]);return a;
 };
 const boardSorted=()=>db.board.slice().sort((a,b)=>b.total-a.total);
@@ -603,26 +647,42 @@ ach:()=>{
  <div class="card"><h3>${t('ach_course')}</h3>${Object.keys(byC).length?Object.entries(byC).map(([k,vv])=>`<div class="bar"><span>${esc(cname(k))}</span><div><i style="width:${Math.round(vv/mx*100)}%"></i></div><b>${vv}</b></div>`).join(''):`<p class="mu">${t('ach_none')}</p>`}</div>
  <div class="card"><h3>${t('badges_h')} (${B.filter(b=>b[2]).length}/${B.length})</h3><div class="grid sm">${B.map(b=>`<div class="badge ${b[2]?'on':''}"><div class="be">${b[0]}</div><div>${t(b[1])}</div></div>`).join('')}</div></div>`;
 },
+of:()=>`<div class="card narrow"><h3>${t('of_h')}</h3><input id="on" placeholder="${t('of_name')}"><input id="oc" type="number" min="1" placeholder="${t('of_cost')}"><button class="ac" onclick="addOffer()">${t('co_add')}</button></div>
+ <div class="card"><h3>${t('of_mine')}</h3>${tbl([t('c_item'),t('c_cost'),t('c_status'),''],db.offers.filter(o=>o.s==me.id).map(o=>[esc(o.t),o.c+' '+t('pts_u'),`<span class="${o.on?'pos':'neg'}">${t(o.on?'of_avail':'of_off')}</span>`,`<button class="out sm" onclick="toggleOffer('${o.id}',${!o.on})">${t(o.on?'of_off':'of_avail')}</button> <button class="red" onclick="delOffer('${o.id}')">${t('q_del')}</button>`]))}</div>`,
+od:()=>{const l=db.orders.filter(o=>o.o==me.id).sort((a,b)=>b.ts-a.ts);
+ return `<div class="card"><h3>${t('tb_od')}</h3>${tbl([t('c_date'),t('c_student'),t('c_item'),t('c_cost'),t('c_status'),''],l.map(o=>[new Date(o.ts).toLocaleDateString(dloc()),esc((U(o.s)||{}).name||'?'),esc(o.t),o.c,`<span class="${o.st=='DONE'?'pos':o.st=='REFUND'?'neg':'mu'}">${t({NEW:'os_new',DONE:'os_done',REFUND:'os_refund'}[o.st]||'os_new')}</span>`,o.st=='NEW'?`<button class="ac sm" onclick="orderDone('${o.id}')">${t('od_deliver')}</button> <button class="red" onclick="orderRefund('${o.id}')">${t('od_refund')}</button>`:'']))}</div>`;},
+sh:()=>{
+ const e=db.enr.filter(x=>x.s==me.id);if(!e.length)return needCourse();
+ if(!e.some(x=>x.cid==payC))payC=e[0].cid;
+ const bal=e.find(x=>x.cid==payC).p,my=db.orders.filter(o=>o.s==me.id).sort((a,b)=>b.ts-a.ts);
+ return `<div class="card"><h3>${t('sh_pay')}</h3><select onchange="payC=this.value;render()">${opts(e.map(x=>[x.cid,cname(x.cid)+' ('+x.p+')']),payC)}</select><div class="big">${bal}</div><p class="mu small" style="margin:0">${t('avail')}</p></div>
+ <div class="grid">${db.offers.length?db.offers.map(o=>{const no=!o.on||bal<o.c;return `<div class="card"><div class="tile">🏪</div><p class="mu small" style="margin:0">${esc((U(o.s)||{}).name||'?')}</p><h3>${esc(o.t)}</h3><div class="big">${o.c}</div><p class="mu small" style="margin:0">${t('pts_u')}${o.on?'':' | '+t('of_off')}</p><button class="ac" style="margin-top:8px;${no?'opacity:.5':''}" ${no?'disabled':''} onclick="buy('${o.id}')">${t('sh_buy')}</button></div>`;}).join(''):`<div class="card mu">${t('sh_none')}</div>`}</div>
+ <div class="card"><h3>${t('sh_orders')}</h3>${tbl([t('c_date'),t('c_store'),t('c_item'),t('c_cost'),t('c_status')],my.map(o=>[new Date(o.ts).toLocaleDateString(dloc()),esc((U(o.o)||{}).name||'?'),esc(o.t),o.c,`<span class="${o.st=='DONE'?'pos':o.st=='REFUND'?'neg':'mu'}">${t({NEW:'os_new',DONE:'os_done',REFUND:'os_refund'}[o.st]||'os_new')}</span>`]))}</div>`;
+},
 ded:scoped(()=>{
  const s=myStudents(),isDoc=me.role==1,reqs=db.req.filter(r=>r.cid==cur).sort((a,b)=>b.ts-a.ts);
  return `<div class="card narrow"><h3>${t('ded_h')}</h3>${s.length?`<select id="ds">${opts(s.map(({u,e})=>[u.id,u.name+' ('+e.p+')']))}</select><input id="dr" placeholder="${t('ded_reason')}"><input id="dp" type="number" min="1" max="1000" placeholder="${t('gv_p')}"><button class="ac" onclick="deduct()">${t(isDoc?'ded_btn':'ded_req_btn')}</button>`:`<p class="mu">${t('gv_none')}</p>`}</div>
  <div class="card"><h3>${t('ded_req_h')}</h3>${tbl([t('c_student'),t('c_pts'),t('ded_reason'),t('c_by'),t('c_status'),''],reqs.map(r=>[esc((U(r.s)||{}).name||'?'),r.p,esc(r.r),esc((U(r.g)||{}).name||'?'),`<span class="${r.st=='APPROVED'?'pos':r.st=='REJECTED'?'neg':'mu'}">${t({PENDING:'ded_pending',APPROVED:'st_approved',REJECTED:'st_rejected'}[r.st]||'ded_pending')}</span>`,isDoc&&r.st=='PENDING'?`<button class="ac sm" onclick="decideReq('${r.id}',true)">${t('ded_approve')}</button> <button class="red" onclick="decideReq('${r.id}',false)">${t('q_rej')}</button>`:'']))}</div>`;
 }),
 ac:()=>`<div class="card narrow"><h3>${t('ac_h')}</h3><p class="mu small" style="margin-top:0">${esc(me.name)} | ${roleName(me.role)} | ${esc(me.un||'')}<br>${esc((auth().currentUser||{}).email||'')}</p>
- ${me.role!=3?`<h3>${t('ac_prof_h')}</h3><input id="pi" placeholder="${t('ac_info')}" value="${esc(me.info||'')}"><input id="ps" placeholder="${t('ac_sched')}" value="${esc(me.sch||'')}"><button class="ac" onclick="saveProfile()">${t('save')}</button>`:''}
+ ${me.role<3?`<h3>${t('ac_prof_h')}</h3><input id="pi" placeholder="${t('ac_info')}" value="${esc(me.info||'')}"><input id="ps" placeholder="${t('ac_sched')}" value="${esc(me.sch||'')}"><button class="ac" onclick="saveProfile()">${t('save')}</button>`:''}
  <h3>${t('lang_h')}</h3><p>${langBtn()}</p>
  <h3>${t('pw_h')}</h3><input id="cp0" type="password" placeholder="${t('pw_cur')}" autocomplete="current-password"><input id="cp1" type="password" placeholder="${t('pw_new')}" autocomplete="new-password"><input id="cp2" type="password" placeholder="${t('pw_conf')}" autocomplete="new-password"><button class="ac" onclick="changePw()">${t('change')}</button></div>
- <div class="card narrow danger"><h3>${t('del_h')}</h3><p class="mu small" style="margin-top:0">${t(me.role==3?'del_note_stu':me.role==1?'del_note_staff':'del_note_ta')}</p><input id="dpw" type="password" placeholder="${t('del_pw')}" autocomplete="current-password"><button class="red" onclick="deleteAccount()">${t('del_btn')}</button></div>`,
+ <div class="card narrow danger"><h3>${t('del_h')}</h3><p class="mu small" style="margin-top:0">${t(me.role==3?'del_note_stu':me.role==1?'del_note_staff':me.role==4?'del_note_store':'del_note_ta')}</p><input id="dpw" type="password" placeholder="${t('del_pw')}" autocomplete="current-password"><button class="red" onclick="deleteAccount()">${t('del_btn')}</button></div>`,
 ad:()=>{
- const us=db.users,docs=us.filter(u=>u.role==1),tas=us.filter(u=>u.role==2),stu=us.filter(u=>u.role==3);
+ const us=db.users,docs=us.filter(u=>u.role==1),tas=us.filter(u=>u.role==2),stu=us.filter(u=>u.role==3),stores=us.filter(u=>u.role==4);
  const sum=ty=>db.hist.filter(h=>h.t==ty).reduce((a,h)=>a+h.p,0),facOf=id=>(U(id)||{}).fac;
- const K=[[stu.length,'k_stu'],[docs.length,'k_doc'],[tas.length,'k_ta'],[db.courses.length,'k_co'],[sum('GIVE'),'k_given'],[sum('REDEEM'),'k_spent'],[db.qs.length,'k_q'],[db.ans.length,'k_a']];
+ const K=[[stu.length,'k_stu'],[docs.length,'k_doc'],[tas.length,'k_ta'],[stores.length,'k_store'],[db.courses.length,'k_co'],[sum('GIVE'),'k_given'],[sum('REDEEM')+sum('STORE'),'k_spent'],[db.orders.length,'k_orders'],[db.qs.length,'k_q'],[db.ans.length,'k_a']];
  const byFac=F.map((f,i)=>[fname(i),docs.filter(u=>u.fac==i).length,stu.filter(u=>u.fac==i).length,db.courses.filter(c=>facOf(c.d)==i).length,db.hist.filter(h=>h.t=='GIVE'&&facOf(h.d)==i).reduce((a,h)=>a+h.p,0)]);
- const docRows=docs.map(u=>{const off=db.sus.includes(u.id);return [esc(u.name),esc(u.un),fname(u.fac),db.courses.filter(c=>c.d==u.id).length,new Set(db.enr.filter(e=>e.d==u.id).map(e=>e.s)).size,`<span class="${off?'neg':'pos'}">${t(off?'st_susp':'st_active')}</span>`,u.id==me.id?'':`<button class="${off?'ac sm':'red'}" onclick="toggleSus('${u.id}',${!off})">${t(off?'activate':'suspend')}</button>`];});
+ const sus=u=>{const off=db.sus.includes(u.id);return [`<span class="${off?'neg':'pos'}">${t(off?'st_susp':'st_active')}</span>`,u.id==me.id?'':`<button class="${off?'ac sm':'red'}" onclick="toggleSus('${u.id}',${!off})">${t(off?'activate':'suspend')}</button>`];};
+ const docRows=docs.map(u=>[esc(u.name),esc(u.un),fname(u.fac),db.courses.filter(c=>c.d==u.id).length,new Set(db.enr.filter(e=>e.d==u.id).map(e=>e.s)).size].concat(sus(u)));
+ const storeRows=stores.map(u=>[esc(u.name),esc(u.un),db.offers.filter(o=>o.s==u.id).length,db.orders.filter(o=>o.o==u.id).length].concat(sus(u)));
  return `<div class="grid">${K.map(([n,k])=>`<div class="card"><div class="big">${n}</div><p class="mu small" style="margin:0">${t(k)}</p></div>`).join('')}</div>
  <div class="card"><h3>${t('ad_fac')}</h3>${tbl([t('c_fac'),t('k_doc'),t('k_stu'),t('k_co'),t('k_given')],byFac)}</div>
  <div class="card"><h3>${t('ad_docs')}</h3>${tbl([t('c_name'),t('c_user'),t('c_fac'),t('k_co'),t('k_stu'),t('c_status'),''],docRows)}</div>
- <div class="card narrow"><h3>${t('ad_code')}</h3><p><b dir="ltr">${esc(adminCode||'-')}</b></p><input id="ac2" placeholder="${t('ad_code_ph')}"><button class="ac" onclick="saveCode()">${t('save')}</button><p class="mu small">${t('ad_note')}</p></div>`;
+ <div class="card"><h3>${t('ad_stores')}</h3>${tbl([t('c_name'),t('c_user'),t('c_offers'),t('c_orders'),t('c_status'),''],storeRows)}</div>
+ <div class="grid"><div class="card"><h3>${t('ad_staff_code')}</h3><p><b dir="ltr">${esc(adminCode||'-')}</b></p><input id="ac2" placeholder="${t('ad_code_ph')}"><button class="ac" onclick="saveCode('staff')">${t('save')}</button></div>
+ <div class="card"><h3>${t('ad_store_code')}</h3><p><b dir="ltr">${esc(adminStore||'-')}</b></p><input id="ac3" placeholder="${t('ad_code_ph')}"><button class="ac" onclick="saveCode('store')">${t('save')}</button></div></div><p class="mu small">${t('ad_note')}</p>`;
 }
 };
 
@@ -639,14 +699,14 @@ function landing(){
  <h3 style="margin-top:22px">${t('facs')}</h3><div class="grid">${F.map((f,i)=>`<div class="card fc" style="border-top:4px solid ${TH[i].g}">${shield(i,130)}<h3>${fname(i)}</h3><p class="mu small" style="margin:0">${t('years_n',f.lv)}</p></div>`).join('')}</div>
  <footer class="ft mu small"><img class="ftmark" src="${MARK_OUST}" alt="">${t('foot')}</footer>`;}
 function welcome(){
- const n=me.role==3?db.enr.filter(x=>x.s==me.id).reduce((a,x)=>a+x.p,0):new Set(db.enr.filter(e=>e.d==docId()).map(e=>e.s)).size;
- return `<div class="wel"><div><div class="mu small">${t('hello')}</div><b>${esc(me.name)}</b></div><div style="text-align:end"><div class="mu small">${t(me.role==3?'my_pts':'n_stu')}</div><div class="big">${n}</div></div></div>`;}
+ const n=me.role==4?db.orders.filter(o=>o.st=='NEW').length:me.role==3?db.enr.filter(x=>x.s==me.id).reduce((a,x)=>a+x.p,0):new Set(db.enr.filter(e=>e.d==docId()).map(e=>e.s)).size;
+ return `<div class="wel"><div><div class="mu small">${t('hello')}</div><b>${esc(me.name)}</b></div><div style="text-align:end"><div class="mu small">${t(me.role==4?'n_new':me.role==3?'my_pts':'n_stu')}</div><div class="big">${n}</div></div></div>`;}
 function render(){
  const app=$('app');
  if(!me){app.style.setProperty('--ac','#0d4a4f');app.style.setProperty('--gd','#c9a12a');app.innerHTML=home?landing():authView();return;}
- app.style.setProperty('--ac',TH[me.fac].p);app.style.setProperty('--gd',TH[me.fac].g);
+ const th=me.role==4?{p:'#0d4a4f',g:'#c9a12a'}:TH[me.fac];app.style.setProperty('--ac',th.p);app.style.setProperty('--gd',th.g);
  const tabs=TABS();if(!tabs.some(x=>x[0]==tab))tab=tabs[0][0];
- app.innerHTML=`<header>${shield(me.fac,64)}<div><h2>${fname(me.fac)}</h2><p>${roleName(me.role)}: ${esc(me.name)}${me.role==3?' | '+t('year_n',me.lv):''}</p></div><div class="sp"></div>${langBtn()}<button class="out" onclick="logout()">${t('logout')}</button></header>
+ app.innerHTML=`<header>${me.role==4?`<img class="mk" style="width:64px" src="${MARK_OUST}" alt="">`:shield(me.fac,64)}<div><h2>${me.role==4?esc(me.name):fname(me.fac)}</h2><p>${roleName(me.role)}: ${esc(me.name)}${me.role==3?' | '+t('year_n',me.lv):''}</p></div><div class="sp"></div>${langBtn()}<button class="out" onclick="logout()">${t('logout')}</button></header>
  ${welcome()}<div class="tabs">${tabs.map(x=>`<button class="${x[0]==tab?'on':''}" onclick="tab='${x[0]}';render()">${x[1]}</button>`).join('')}</div>${V[tab]()}`;}
 applyLang();render();initCloud();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
